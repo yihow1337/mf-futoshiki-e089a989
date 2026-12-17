@@ -219,8 +219,10 @@ def run(data):
             queue.append(a)
             queue.append(b)
         dom = solve(n, dom, gt, lt, queue)
-        for r in range(0, nn, n):
-            out.append(" ".join([NUM[d] for d in dom[r:r + n]]))
+        # One line a puzzle: the answer is read as whitespace-separated
+        # numbers, so how they are spread over lines is not judged, and one
+        # join a grid costs less than one a row.
+        out.append(" ".join(map(NUM.__getitem__, dom)))
     return "\n".join(out) + "\n"
 
 

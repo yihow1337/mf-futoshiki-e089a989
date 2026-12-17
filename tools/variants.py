@@ -429,6 +429,148 @@ def solve_v4(n, dom, gt, lt, queue):
             dirty = linebit[i]
 
 
+def slices_for(n, _c={}):
+    """slice objects picking out row l (l < n) or column l - n of dom."""
+    v = _c.get(n)
+    if v is None:
+        v = [slice(r * n, r * n + n) for r in range(n)]
+        v += [slice(c, n * n, n) for c in range(n)]
+        _c[n] = v
+    return v
+
+
+def solve_v5(n, dom, gt, lt, queue, use_multi=True):
+    """v4, with the line scan reading its cells as one list slice."""
+    peers = peers_for(n)
+    lines, _ = lines_for(n)
+    linebit = linebits_for(n)
+    slices = slices_for(n)
+    pop = POP
+    lowcut = LOWCUT
+    highcut = HIGHCUT
+    nn = n * n
+    nl = 2 * n
+    full = (1 << (n + 1)) - 2
+    dirty = (1 << nl) - 1
+    stack = []
+    nodes = 0
+    while True:
+        ok = True
+        while True:
+            while queue:
+                i = queue.pop()
+                d = dom[i]
+                if pop[d] == 1:
+                    for j in peers[i]:
+                        dj = dom[j]
+                        if dj & d:
+                            dj ^= d
+                            if not dj:
+                                ok = False
+                                break
+                            dom[j] = dj
+                            queue.append(j)
+                            dirty |= linebit[j]
+                    if not ok:
+                        break
+                cut = lowcut[d]
+                for b in gt[i]:
+                    db = dom[b]
+                    nb = db & cut
+                    if nb != db:
+                        if not nb:
+                            ok = False
+                            break
+                        dom[b] = nb
+                        queue.append(b)
+                        dirty |= linebit[b]
+                if not ok:
+                    break
+                cut = highcut[d]
+                for a in lt[i]:
+                    da = dom[a]
+                    na = da & cut
+                    if na != da:
+                        if not na:
+                            ok = False
+                            break
+                        dom[a] = na
+                        queue.append(a)
+                        dirty |= linebit[a]
+                if not ok:
+                    break
+            if not ok or not dirty:
+                break
+            todo = dirty
+            dirty = 0
+            for li in range(nl):
+                if not (todo >> li) & 1:
+                    continue
+                once = 0
+                more = 0
+                multi = 0
+                if use_multi:
+                    for d in dom[slices[li]]:
+                        more |= once & d
+                        once |= d
+                        if d & (d - 1):
+                            multi |= d
+                    if once != full:
+                        ok = False
+                        break
+                    hs = once & ~more & multi
+                else:
+                    for d in dom[slices[li]]:
+                        more |= once & d
+                        once |= d
+                    if once != full:
+                        ok = False
+                        break
+                    hs = once & ~more
+                if hs:
+                    for i in lines[li]:
+                        d = dom[i]
+                        h = d & hs
+                        if h and h != d:
+                            if pop[h] != 1:
+                                ok = False
+                                break
+                            dom[i] = h
+                            queue.append(i)
+                            dirty |= linebit[i]
+                    if not ok:
+                        break
+            if not ok:
+                break
+        if ok:
+            best = -1
+            bc = 99
+            for i in range(nn):
+                c = pop[dom[i]]
+                if 1 < c < bc:
+                    bc = c
+                    best = i
+                    if c == 2:
+                        break
+            if best < 0:
+                return dom, nodes
+            nodes += 1
+            d = dom[best]
+            v = d & -d
+            alt = dom[:]
+            alt[best] = d ^ v
+            stack.append((alt, best))
+            dom[best] = v
+            queue = [best]
+            dirty = linebit[best]
+        else:
+            if not stack:
+                return None, nodes
+            dom, i = stack.pop()
+            queue = [i]
+            dirty = linebit[i]
+
+
 def parse(data):
     nums = list(map(int, data.split()))
     pos = 1
@@ -463,11 +605,9 @@ def main():
     spec.loader.exec_module(em)
 
     runners = [
-        ("v0 base   ", lambda p: (em.solve(p[0], p[1][:], p[2], p[3]), 0)),
-        ("v1 hs all  ", lambda p: solve_hs(p[0], p[1][:], p[2], p[3], False)),
-        ("v2 hs dirty", lambda p: solve_hs(p[0], p[1][:], p[2], p[3], True)),
-        ("v3 bitdirty", lambda p: solve_v3(p[0], p[1][:], p[2], p[3])),
-        ("v4 lazyline", lambda p: solve_v4(p[0], p[1][:], p[2], p[3], p[4][:])),
+        ("v4 now     ", lambda p: (em.solve(p[0], p[1][:], p[2], p[3], p[4][:]), 0)),
+        ("v5 slice   ", lambda p: solve_v5(p[0], p[1][:], p[2], p[3], p[4][:])),
+        ("v6 no-multi", lambda p: solve_v5(p[0], p[1][:], p[2], p[3], p[4][:], False)),
     ]
     tot = {name: 0.0 for name, _ in runners}
     nod = {name: 0 for name, _ in runners}

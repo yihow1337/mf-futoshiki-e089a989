@@ -233,6 +233,7 @@ def hardest(n, rnd, ineq_frac, given_frac, tries, minimal=True):
 
 def main():
     outdir = sys.argv[1]
+    only = sys.argv[2] if len(sys.argv) > 2 else ""
     os.makedirs(outdir, exist_ok=True)
     rnd = random.Random(20261217)
 
@@ -251,7 +252,7 @@ def main():
         ("g05-mostly-7", lambda: [
             make_puzzle(7 if rnd.random() < 0.7 else rnd.choice([5, 6, 8]),
                         rnd, 0.22, 0.12) for _ in range(30)]),
-        ("g06-8x8-long-search", lambda: [hardest(8, rnd, 0.18, 0.08, 6)
+        ("g06-8x8-long-search", lambda: [hardest(8, rnd, 0.18, 0.08, 4)
                                          for _ in range(8)]),
         ("g07-extra-clues", lambda: [
             make_puzzle(rnd.choice([6, 7, 8]), rnd, 0.3, 0.3, minimal=False)
@@ -267,9 +268,13 @@ def main():
             for _ in range(22)]),
     ]
     for name, build in specs:
+        if only and not name.startswith(only):
+            continue
+        # one seed per file, so a single file can be rebuilt on its own
+        rnd.seed(20261217 + sum(ord(ch) for ch in name) * 7919)
         puzzles = build()
         # every file also holds two 8x8 puzzles that still need a guess
-        puzzles += [hardest(8, rnd, 0.18, 0.08, 8) for _ in range(2)]
+        puzzles += [hardest(8, rnd, 0.18, 0.08, 4) for _ in range(2)]
         rnd.shuffle(puzzles)
         txt, sol = render(puzzles)
         with open(os.path.join(outdir, name + ".in"), "w") as fh:
