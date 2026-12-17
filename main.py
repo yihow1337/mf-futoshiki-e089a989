@@ -6,11 +6,18 @@ solved grids to <output dir>/<id>.out.
 
 Method: each cell keeps a bitmask of the values it may still take (bit v set
 means value v is possible).  Propagation is queue driven -- only the cells
-whose mask shrank are revisited.  A cell left with one value removes that
-value from its row and its column; every inequality a < b trims a below b's
-largest value and b above a's smallest, so bounds travel through empty cells
-too.  When propagation reaches a fixed point the search branches on a cell
-with the fewest values left (MRV), smallest value first.
+whose mask shrank are revisited -- and three deductions run to a fixed point:
+
+  * a cell left with one value removes that value from its row and column;
+  * every inequality a < b trims a below b's largest value and b above a's
+    smallest, so bounds travel through empty cells too;
+  * a value with only one home left in a row or a column is placed there
+    (and a value with no home at all fails the branch at once).
+
+The row and column scan that finds those homes is the dear one, so it is run
+only over the lines something changed in, tracked as a bitmask of lines.
+When the fixed point is reached the search branches on a cell with the fewest
+values left (MRV), smallest value first, over a copy of the masks.
 """
 
 import os
@@ -34,76 +41,128 @@ NUM = [""] * 512
 for _v in range(1, 9):
     NUM[1 << _v] = str(_v)
 
-# peers[N][i] = the cells sharing a row or a column with cell i.
-_PEERS = {}
+# Per-size tables, built once for each N a batch holds.
+#   peers[i]   the cells sharing a row or a column with cell i
+#   lines[l]   the cells of row l (l < N) or of column l - N
+#   linebit[i] the two line bits cell i belongs to, for dirty marking
+_SIZE = {}
 
 
-def peers_for(n):
-    p = _PEERS.get(n)
-    if p is None:
-        p = []
+def tables_for(n):
+    t = _SIZE.get(n)
+    if t is None:
+        peers = []
         for r in range(n):
             for c in range(n):
                 row = [r * n + j for j in range(n) if j != c]
                 col = [j * n + c for j in range(n) if j != r]
-                p.append(tuple(row + col))
-        _PEERS[n] = p
-    return p
+                peers.append(tuple(row + col))
+        lines = [tuple(range(r * n, r * n + n)) for r in range(n)]
+        lines += [tuple(range(c, n * n, n)) for c in range(n)]
+        linebit = [(1 << r) | (1 << (n + c)) for r in range(n) for c in range(n)]
+        t = (peers, lines, linebit)
+        _SIZE[n] = t
+    return t
 
 
-def solve(n, dom, gt, lt):
+def solve(n, dom, gt, lt, queue):
     """Return the solved masks for one puzzle, or None if it has no solution.
 
-    dom  -- list of n*n candidate masks, already seeded with the givens
+    dom   -- list of n*n candidate masks, already seeded with the givens
     gt[i] -- cells that must hold more than cell i
     lt[i] -- cells that must hold less than cell i
+    queue -- cells to propagate from first (the givens and the cells an
+             inequality names; the rest start out wide open and deduce nothing)
     """
-    peers = peers_for(n)
+    peers, lines, linebit = tables_for(n)
     pop = POP
     lowcut = LOWCUT
     highcut = HIGHCUT
     nn = n * n
-    queue = list(range(nn))
+    nl = n + n
+    full = (1 << (n + 1)) - 2
+    dirty = (1 << nl) - 1
     stack = []
     while True:
         ok = True
-        while queue:
-            i = queue.pop()
-            d = dom[i]
-            if pop[d] == 1:
-                for j in peers[i]:
-                    dj = dom[j]
-                    if dj & d:
-                        dj ^= d
-                        if not dj:
+        while True:
+            while queue:
+                i = queue.pop()
+                d = dom[i]
+                if pop[d] == 1:
+                    for j in peers[i]:
+                        dj = dom[j]
+                        if dj & d:
+                            dj ^= d
+                            if not dj:
+                                ok = False
+                                break
+                            dom[j] = dj
+                            queue.append(j)
+                            dirty |= linebit[j]
+                    if not ok:
+                        break
+                cut = lowcut[d]
+                for b in gt[i]:
+                    db = dom[b]
+                    nb = db & cut
+                    if nb != db:
+                        if not nb:
                             ok = False
                             break
-                        dom[j] = dj
-                        queue.append(j)
+                        dom[b] = nb
+                        queue.append(b)
+                        dirty |= linebit[b]
                 if not ok:
                     break
-            cut = lowcut[d]
-            for b in gt[i]:
-                db = dom[b]
-                nb = db & cut
-                if nb != db:
-                    if not nb:
-                        ok = False
-                        break
-                    dom[b] = nb
-                    queue.append(b)
-            if not ok:
+                cut = highcut[d]
+                for a in lt[i]:
+                    da = dom[a]
+                    na = da & cut
+                    if na != da:
+                        if not na:
+                            ok = False
+                            break
+                        dom[a] = na
+                        queue.append(a)
+                        dirty |= linebit[a]
+                if not ok:
+                    break
+            if not ok or not dirty:
                 break
-            cut = highcut[d]
-            for a in lt[i]:
-                da = dom[a]
-                na = da & cut
-                if na != da:
-                    if not na:
-                        ok = False
+            # Every value needs a home in each line, and a value with exactly
+            # one home that is not settled yet can be placed there.
+            todo = dirty
+            dirty = 0
+            for li in range(nl):
+                if not (todo >> li) & 1:
+                    continue
+                once = 0
+                more = 0
+                multi = 0
+                for i in lines[li]:
+                    d = dom[i]
+                    more |= once & d
+                    once |= d
+                    if d & (d - 1):
+                        multi |= d
+                if once != full:
+                    ok = False
+                    break
+                hs = once & ~more & multi
+                if hs:
+                    for i in lines[li]:
+                        d = dom[i]
+                        h = d & hs
+                        if h and h != d:
+                            if pop[h] != 1:
+                                ok = False
+                                break
+                            dom[i] = h
+                            queue.append(i)
+                            dirty |= linebit[i]
+                    if not ok:
                         break
-                    dom[a] = na
-                    queue.append(a)
             if not ok:
                 break
         if ok:
@@ -126,11 +185,13 @@ def solve(n, dom, gt, lt):
             stack.append((alt, best))
             dom[best] = v
             queue = [best]
+            dirty = linebit[best]
         else:
             if not stack:
                 return None
             dom, i = stack.pop()
             queue = [i]
+            dirty = linebit[i]
 
 
 def run(data):
@@ -148,13 +209,16 @@ def run(data):
         pos += nn
         gt = [()] * nn
         lt = [()] * nn
+        queue = [i for i in range(nn) if dom[i] != full]
         for _ in range(k):
             a = nums[pos] * n + nums[pos + 1]
             b = nums[pos + 2] * n + nums[pos + 3]
             pos += 4
             gt[a] = gt[a] + (b,)
             lt[b] = lt[b] + (a,)
-        dom = solve(n, dom, gt, lt)
+            queue.append(a)
+            queue.append(b)
+        dom = solve(n, dom, gt, lt, queue)
         for r in range(0, nn, n):
             out.append(" ".join([NUM[d] for d in dom[r:r + n]]))
     return "\n".join(out) + "\n"
