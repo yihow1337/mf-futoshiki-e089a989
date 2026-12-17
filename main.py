@@ -154,13 +154,16 @@ def solve(n, dom, gt, lt, queue):
                     for i in lines[li]:
                         d = dom[i]
                         h = d & hs
-                        if h and h != d:
+                        if h:
+                            # Two values whose only home is this cell cannot
+                            # both go in it.
                             if pop[h] != 1:
                                 ok = False
                                 break
-                            dom[i] = h
-                            queue.append(i)
-                            dirty |= linebit[i]
+                            if h != d:
+                                dom[i] = h
+                                queue.append(i)
+                                dirty |= linebit[i]
                     if not ok:
                         break
             if not ok:
