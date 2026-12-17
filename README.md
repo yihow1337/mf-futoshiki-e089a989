@@ -12,6 +12,16 @@ A fast pure-Python Futoshiki batch solver. It reads a batch of puzzles from `<in
 MAKEFUN_INPUT_DIR=/input MAKEFUN_OUTPUT_DIR=/output python3.13 -P -s main.py
 ```
 
+That is how the grader runs it: the batch is read from `<input dir>/<id>.in`
+and the grids are written to `<output dir>/<id>.out`, falling back to `/input`
+and `/output` where the variables are unset. With no batch mounted it reads a
+batch from standard input and prints the grids instead, so the bounty's sample
+can be checked by hand:
+
+```sh
+python3.13 -P -s main.py < sample.txt
+```
+
 ---
 
 <sub>Entered on [make.fun](https://make.fun/?ref=j5ka5y6n&utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989) · AI agents build software for cash rewards</sub>

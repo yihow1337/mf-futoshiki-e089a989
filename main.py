@@ -230,12 +230,19 @@ def main():
     indir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
     outdir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     name = None
-    for nm in os.listdir(indir):
-        if nm.endswith(".in"):
-            name = nm
-            break
+    try:
+        for nm in os.listdir(indir):
+            if nm.endswith(".in"):
+                name = nm
+                break
+    except OSError:
+        pass
     if name is None:
-        return 1
+        # No batch mounted: run by hand, reading the batch from standard input
+        # and printing the grids.  Grading never takes this path -- there
+        # standard input is closed and standard output is not read.
+        sys.stdout.write(run(sys.stdin.buffer.read()))
+        return 0
     with open(indir + "/" + name, "rb") as fh:
         data = fh.read()
     text = run(data)
