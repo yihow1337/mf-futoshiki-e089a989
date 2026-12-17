@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+node_modules/
+.DS_Store
+/tmp/
+*.log
+# generated stress batches and solver output live outside the repo
+gen/
+out/
